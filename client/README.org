@@ -1,0 +1,36 @@
+#+TITLE: GRPCFS Fuse Client
+
+First build the project
+
+Then start the server:
+#+begin_src bash
+  ./build/server/grpcfs_master
+#+end_src
+
+Then, from another terminal create a few files
+
+*GRPC CLI*
+
+#+begin_src bash
+  grpc_cli call localhost:50051 grpcfs.Master.CreateFile 'filename: "test.txt"'
+  grpc_cli call localhost:50051 grpcfs.Master.CreateFile 'filename: "test2.txt"'
+  grpc_cli call localhost:50051 grpcfs.Master.CreateFile 'filename: "test3.csv"'
+#+end_src
+
+*grpcurl*
+
+#+begin_src bash
+  grpcurl -plaintext -d '{"filename": "test.txt"}' localhost:50051 grpcfs.Master.CreateFile
+  grpcurl -plaintext -d '{"filename": "test2.txt"}' localhost:50051 grpcfs.Master.CreateFile
+  grpcurl -plaintext -d '{"filename": "test3.csv"}' localhost:50051 grpcfs.Master.CreateFile
+#+end_src
+
+Now, create an empty directory and mount the filesystem using the client:
+
+#+begin_src bash
+  mkdir mnt
+  ./build/client/grpcfs_client -f mnt --target=localhost:50051
+  ls mnt/
+#+end_src
+
+you should see the three files in the output

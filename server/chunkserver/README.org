@@ -1,0 +1,102 @@
+* Testing the Chunkserver with =grpcurl=
+
+This guide will walk you through testing the =ReadChunk= and =WriteChunk= RPCs on the ~grpcfs_chunkserver~.
+
+** Step 1: Start Your Servers
+
+Before you begin, make sure you have both the master and chunkserver running in separate terminal windows.
+
+*** Terminal 1: Start the Master
+#+begin_src bash
+# Navigate to your build directory
+cd build
+./server/grpcfs_master
+#+end_src
+
+*** Terminal 2: Start the Chunkserver
+#+begin_src bash
+# Navigate to your build directory
+cd build
+./server/grpcfs_chunkserver
+#+end_src
+
+/The master should log that it has received a heartbeat from the chunkserver./
+
+** Step 2: Test the =WriteChunk= RPC
+
+We will now send data to the chunkserver to be stored as a new chunk. The =data= field in our request needs to be *Base64 encoded*.
+
+*** Choose some data and Base64 encode it. 
+
+Let's use the string "hello world from chunk 1".
+
+   #+begin_src bash
+   echo -n "hello world from chunk 1" | base64
+   #+end_src
+
+   This will output: ~aGVsbG8gd29ybGQgZnJvbSBjaHVuayAx~
+
+*** Call =WriteChunk= using =grpcurl=. 
+
+We'll use a ~chunk_handle~ of ~1001~ for this example. Replace the =data= value with the Base64 string from the previous step.
+
+   #+begin_src bash
+   grpcurl -plaintext -d '{"chunk_handle": 1001, "data": "aGVsbG8gd29ybGQgZnJvbSBjaHVuayAx"}' localhost:9001 grpcfs.Chunkserver.WriteChunk
+   #+end_src
+
+*** Check the output. 
+
+You should see a success message like this, indicating 24 bytes were written:
+
+   #+begin_src json
+   {
+     "bytesWritten": "24"
+   }
+   #+end_src
+
+*** Verify the file was created. 
+
+The chunkserver saves chunks in its data directory (~/tmp/grpcfs_chunkserver~ by default). Check that the file now exists. The filename will be the chunk handle in hex format.
+
+   #+begin_src bash
+   # The hex for 1001 is 3e9
+   ls /tmp/grpcfs_chunkserver/00000000000003e9
+   #+end_src
+
+   You can also view its contents, which should be the original string:
+
+   #+begin_src bash
+   cat /tmp/grpcfs_chunkserver/00000000000003e9
+   # Output: hello world from chunk 1
+   #+end_src
+
+** Step 3: Test the =ReadChunk= RPC
+
+Now, let's read the data we just wrote back from the chunkserver.
+
+*** Call =ReadChunk= using =grpcurl=, referencing the same =chunk_handle=.
+
+   #+begin_src bash
+   grpcurl -plaintext -d '{"chunk_handle": 1001}' localhost:9001 grpcfs.Chunkserver.ReadChunk
+   #+end_src
+
+*** Examine the output. 
+
+   The server will respond with the data, again Base64 encoded.
+
+   #+begin_src json
+   {
+     "data": "aGVsbG8gd29ybGQgZnJvbSBjaHVuayAx"
+   }
+   #+end_src
+
+*** (Optional) Decode the data to verify. 
+
+   You can pipe the output through tools like =jq= and ~base64~ to confirm the contents.
+
+   #+begin_src bash
+   # This command extracts the data field and decodes it
+   grpcurl -plaintext -d '{"chunk_handle": 1001}' localhost:9001 grpcfs.Chunkserver.ReadChunk | jq -r .data | base64 --decode
+   # Expected output:
+   # hello world from chunk 1
+   #+end_src

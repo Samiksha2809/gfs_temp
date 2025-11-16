@@ -1,0 +1,183 @@
+syntax = "proto3";
+
+package grpcfs;
+
+// The master service definition.
+service Master {
+  // get url of chunk 
+  rpc GetChunkLocation(GetChunkLocationRequest) returns (GetChunkLocationResponse);
+
+  // touch new file
+  rpc CreateFile(CreateFileRequest) returns (CreateFileResponse);
+
+  // get metadata about an existing file
+  rpc GetFileInfo(GetFileInfoRequest) returns (GetFileInfoResponse);
+
+  // List all files in filesystem
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+
+  // Heartbeat rpc, called by chunkserver
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+
+  // Create a new directory
+  rpc CreateDirectory(CreateDirectoryRequest) returns (CreateDirectoryResponse);
+
+  // Utimens rpc, called by fuse client to change timestamp
+  rpc Utimens(UtimensRequest) returns (UtimensResponse);
+
+}
+
+// The chunkserver service definition
+service Chunkserver {
+  // Read a chunk
+  rpc ReadChunk(ReadChunkRequest) returns (ReadChunkResponse);
+
+  // Write a chunk
+  rpc WriteChunk(WriteChunkRequest) returns (WriteChunkResponse);
+
+  // Get the size of a chunk
+  rpc GetChunkSize(GetChunkSizeRequest) returns (GetChunkSizeResponse);
+
+  // NEW: Prepare write (primary tells secondaries to prepare)
+  rpc PrepareWrite(PrepareWriteRequest) returns (PrepareWriteResponse);
+  
+  // NEW: Commit write (primary tells all to commit)
+  rpc CommitWrite(CommitWriteRequest) returns (CommitWriteResponse);
+}
+
+// Master Messages
+
+// Operation type for GetChunkLocation
+enum ChunkOperation {
+  READ = 0;
+  WRITE = 1;
+}
+
+enum FileType {
+  FILE = 0;
+  DIRECTORY = 1;
+}
+
+message GetChunkLocationRequest {
+  string filename = 1;
+  int64 chunk_index = 2;
+  ChunkOperation operation = 3;  // Whether this is for a read or write operation
+}
+
+message GetChunkLocationResponse {
+  uint64 chunk_handle = 1;
+  repeated string chunkserver_locations = 2; // All replicas (e.g., 3)
+  string primary_chunkserver = 3;  // NEW: Which replica is primary
+  uint64 lease_version = 4;        // NEW: Lease version number
+  int64 lease_expiry_seconds = 5;  // NEW: When lease expires (Unix timestamp)
+}
+
+message CreateFileRequest {
+  string filename = 1;
+}
+
+message CreateFileResponse {
+  bool success = 1;
+}
+
+message GetFileInfoRequest {
+  string filename = 1;
+}
+
+message GetFileInfoResponse {
+  string filename = 1;
+  uint64 size_bytes = 2; // The total size of the file in bytes.
+  FileType type = 3;
+}
+
+message CreateDirectoryRequest {
+  string path = 1;
+}
+
+message CreateDirectoryResponse {
+  bool success = 1;
+}
+
+message ListFilesRequest {
+  string path = 1;
+}
+
+message ListFilesResponse {
+  repeated string filenames = 1;
+}
+
+message HeartbeatRequest {
+  string chunkserver_address = 1;
+  uint64 space_free = 2;
+  repeated uint64 chunk_handles = 3; // All the chunks it currently stores.
+}
+
+message HeartbeatResponse {
+  // The Master can use this to send commands back to the chunkserver.
+}
+
+message Timestamp {
+  int64 seconds = 1;
+  int32 nanos = 2;
+}
+
+message UtimensRequest {
+  string path = 1;
+  Timestamp atime = 2;
+  Timestamp mtime = 3;
+}
+
+message UtimensResponse {
+  bool success = 1;
+}
+
+
+// Chunkserver Messages
+
+message ReadChunkRequest {
+  uint64 chunk_handle = 1;
+}
+
+message ReadChunkResponse {
+  bytes data = 1;
+}
+
+message WriteChunkRequest {
+  uint64 chunk_handle = 1;
+  bytes data = 2;
+}
+
+message WriteChunkResponse {
+  uint64 bytes_written = 1;
+}
+
+message GetChunkSizeRequest {
+  uint64 chunk_handle = 1;
+}
+
+message GetChunkSizeResponse {
+  uint64 size_bytes = 1;
+}
+
+message PrepareWriteRequest {
+  uint64 chunk_handle = 1;
+  bytes data = 2;
+  uint64 write_sequence = 3;  // Sequence number for ordering writes
+  uint64 lease_version = 4;   // Must match current lease version
+}
+
+message PrepareWriteResponse {
+  bool success = 1;
+  string error_message = 2;  // If preparation failed
+}
+
+message CommitWriteRequest {
+  uint64 chunk_handle = 1;
+  uint64 write_sequence = 2;  // Same sequence as PrepareWrite
+  uint64 lease_version = 3;   // Must match current lease version
+}
+
+message CommitWriteResponse {
+  bool success = 1;
+  string error_message = 2;
+}
